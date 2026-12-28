@@ -360,6 +360,7 @@
   <div id="toastBox" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900/95 border border-sky-400/50 text-sky-200 text-xs sm:text-sm font-semibold shadow-xl"></div>
 
   <script>
+    // ==================== ÁUDIO RETRÔ ====================
     const SoundFX = (() => {
       let ctx = null, enabled = true;
       function ensureCtx() {
@@ -399,6 +400,7 @@
       };
     })();
 
+    // ==================== CATÁLOGO DE FITAS ====================
     const TAPES = [
       { id: 'meteor-dash', number: '01', name: 'Fita Meteoro', subtitle: 'Dash com rastro de energia e asteroides', color: '#38bdf8', labelBg: '#e0f2fe', shellBg: '#1e293b', duration: 28, controlsHint: 'Setas/A-D • Shift DASH' },
       { id: 'turbo-catch', number: '02', name: 'Fita Coleta Turbo', subtitle: 'Combo de frutas, ímã e gelo', color: '#34d399', labelBg: '#d1fae5', shellBg: '#172554', duration: 26, controlsHint: 'Arraste ou Setas' },
@@ -409,12 +411,484 @@
       { id: 'pulse-maze', number: '07', name: 'Fita Labirinto Pulso', subtitle: 'Sentinelas e núcleos', color: '#4ade80', labelBg: '#dcfce7', shellBg: '#052e16', duration: 30, controlsHint: 'Setas/WASD ou arraste' },
       { id: 'turbo-drift', number: '08', name: 'Fita Corrida Turbo', subtitle: '3 pistas com nitro', color: '#fb7185', labelBg: '#ffe4e6', shellBg: '#4c0519', duration: 28, controlsHint: 'Setas/A-D • Espaço NITRO' }
     ];
-  </script>
-</body>
-</html>
-```// ==================== PARTE 2: ESTADO, DOM, CUTSCENE E MOTOR ==================== const state = { screen: 'title', selectedTapeId: null, pendingTapeId: null, activeTape: null, score: 0, timeLeft: 0, gameRunning: false, keys: {}, soundOn: true, phase: 1, combo: 0 }; const el = { titleScreen: document.getElementById('titleScreen'), selectionScreen: document.getElementById('selectionScreen'), gameplayScreen: document.getElementById('gameplayScreen'), btnPlayMain: document.getElementById('btnPlayMain'), btnBackToMenu: document.getElementById('btnBackToMenu'), btnFsExit: document.getElementById('btnFsExit'), btnSoundToggle: document.getElementById('btnSoundToggle'), tvStatusText: document.getElementById('tvStatusText'), tvLed: document.getElementById('tvLed'), tapeActionBar: document.getElementById('tapeActionBar'), cassettesRow: document.getElementById('cassettesRow'), confirmModal: document.getElementById('confirmModal'), modalTapePreview: document.getElementById('modalTapePreview'), confirmDescription: document.getElementById('confirmDescription'), btnConfirmYes: document.getElementById('btnConfirmYes'), btnConfirmNo: document.getElementById('btnConfirmNo'), activeGameTitle: document.getElementById('activeGameTitle'), gameBadgeColor: document.getElementById('gameBadgeColor'), gamePhaseBadge: document.getElementById('gamePhaseBadge'), gameScoreLabel: document.getElementById('gameScoreLabel'), gameTimerLabel: document.getElementById('gameTimerLabel'), gameCanvas: document.getElementById('gameCanvas'), cutsceneOverlay: document.getElementById('cutsceneOverlay'), cutsceneCard: document.getElementById('cutsceneCard'), cutsceneTapeSlot: document.getElementById('cutsceneTapeSlot'), cutsceneLine: document.getElementById('cutsceneLine'), cutsceneTip: document.getElementById('cutsceneTip'), gameOverOverlay: document.getElementById('gameOverOverlay'), finalScoreText: document.getElementById('finalScoreText'), btnReplayGame: document.getElementById('btnReplayGame'), btnChooseAnotherTape: document.getElementById('btnChooseAnotherTape'), mobileControls: document.getElementById('mobileControls'), toastBox: document.getElementById('toastBox') }; const ctx = el.gameCanvas.getContext('2d'); let rafId = null, timerId = null, cutsceneTimer = null, lastTime = 0, spawnAcc = 0; let player = { x: 320, y: 340, vx: 0, vy: 0, lane: 1, dash: 0, shield: 0, jumps: 0 }; let entities = [], particles = [], blocks = [], tracks = [[], [], []]; function showToast(msg) { el.toastBox.textContent = msg; el.toastBox.classList.remove('hidden'); clearTimeout(showToast._t); showToast._t = setTimeout(() => el.toastBox.classList.add('hidden'), 2200); } function renderCassetteHTML(tape, compact = false) { return `
-FITA ${tape.number} VHS
-${tape.name}
-`; } function setFullscreenGameplay(active) { document.body.classList.toggle('gameplay-fullscreen', active); resizeCanvas(); } function resizeCanvas() { const rect = el.gameCanvas.parentElement.getBoundingClientRect(); if (rect.width > 0 && rect.height > 0) { el.gameCanvas.width = Math.max(480, Math.floor(rect.width)); el.gameCanvas.height = Math.max(300, Math.floor(rect.height)); } } function showScreen(name) { state.screen = name; el.titleScreen.classList.toggle('hidden', name !== 'title'); el.selectionScreen.classList.toggle('hidden', name !== 'selection'); el.selectionScreen.classList.toggle('flex', name === 'selection'); el.gameplayScreen.classList.toggle('hidden', name !== 'game'); el.gameplayScreen.classList.toggle('flex', name === 'game'); el.btnBackToMenu.classList.toggle('hidden', name === 'title'); if (name !== 'game') { stopGameLoop(); setFullscreenGameplay(false); } } function renderCassettes() { el.cassettesRow.innerHTML = TAPES.map(tape => { const raised = state.selectedTapeId === tape.id ? 'raised' : ''; return `
-${renderCassetteHTML(tape)}
-`; }).join(''); el.cassettesRow.querySelectorAll('[data-tape-id]').forEach(card => { card.addEventListener('click', () => { const tape = TAPES.find(t => t.id === card.dataset.tapeId); if (!tape) return; state.selectedTapeId = tape.id; SoundFX.lift(); el.tvStatusText.textContent = `FITA ${tape.number}: ${tape.name.toUpperCase()}`; el.tvLed.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]'; renderCassettes(); el.tapeActionBar.innerHTML = ` Escolher ${tape.name} `; document.getElementById('btnChooseTape').addEventListener('click', () => { SoundFX.click(); state.pendingTapeId = tape.id; el.modalTapePreview.innerHTML = renderCassetteHTML(tape, true); el.confirmDescription.textContent = `${tape.subtitle} • Duração: ${tape.duration}s`; el.confirmModal.classList.remove('hidden'); }); }); }); } function stopGameLoop() { state.gameRunning = false; cancelAnimationFrame(rafId); clearInterval(timerId); clearTimeout(cutsceneTimer); } function buildControls(tape) { el.mobileControls.innerHTML = `${tape.controlsHint}`; const addBtn = (label, key, cls = 'bg-slate-800 border-slate-600 text-white') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = `retro-btn px-4 py-3 rounded-xl border text-xs font-extrabold ${cls}`; b.addEventListener('pointerdown', () => { state.keys[key] = true; }); b.addEventListener('pointerup', () => { state.keys[key] = false; }); b.addEventListener('pointerleave', () => { state.keys[key] = false; }); el.mobileControls.appendChild(b); }; if (tape.id === 'laser-rhythm') { addBtn('TRILHA 1', '1', 'bg-cyan-900 border-cyan-400 text-cyan-100'); addBtn('TRILHA 2', '2', 'bg-cyan-900 border-cyan-400 text-cyan-100'); addBtn('TRILHA 3', '3', 'bg-cyan-900 border-cyan-400 text-cyan-100'); } else if (tape.id === 'pixel-hop') { addBtn('◀ ESQ', 'ArrowLeft'); addBtn('DIR ▶', 'ArrowRight'); addBtn('▲ PULAR', ' ', 'bg-violet-600 border-violet-300 text-white'); } else { addBtn('◀ ESQ', 'ArrowLeft'); addBtn('DIR ▶', 'ArrowRight'); if (tape.id === 'meteor-dash') addBtn('⚡ DASH', 'Shift', 'bg-sky-600 border-sky-300 text-white'); if (tape.id === 'turbo-drift') addBtn('🔥 NITRO', ' ', 'bg-rose-600 border-rose-300 text-white'); } } function launchTapeWithCutscene(tape) { stopGameLoop(); state.activeTape = tape; state.score = 0; state.combo = 0; state.phase = 1; state.timeLeft = tape.duration; state.gameRunning = false; entities = []; particles = []; blocks = []; tracks = [[], [], []]; el.activeGameTitle.textContent = tape.name.toUpperCase(); el.gameBadgeColor.style.background = tape.color; el.gamePhaseBadge.textContent = 'WAVE 1'; el.gameScoreLabel.textContent = 'Pontos: 0'; el.gameTimerLabel.textContent = `Tempo: ${state.timeLeft}s`; el.gameOverOverlay.classList.add('hidden'); buildControls(tape); showScreen('game'); setFullscreenGameplay(true); el.cutsceneTapeSlot.innerHTML = renderCassetteHTML(tape, true); el.cutsceneLine.textContent = `CARREGANDO ${tape.name.toUpperCase()}...`; el.cutsceneTip.textContent = tape.controlsHint; el.cutsceneCard.classList.remove('vhs-cutscene-anim'); void el.cutsceneCard.offsetWidth; el.cutsceneCard.classList.add('vhs-cutscene-anim'); el.cutsceneOverlay.classList.remove('hidden'); SoundFX.confirm(); cutsceneTimer = setTimeout(() => { el.cutsceneOverlay.classList.add('hidden'); beginGameplay(tape); }, 1650); } function beginGameplay(tape) { resizeCanvas(); const w = el.gameCanvas.width, h = el.gameCanvas.height; player = { x: w / 2, y: h - 56, vx: 0, vy: 0, lane: 1, dash: 0, shield: 0, jumps: 0 }; spawnAcc = 0; state.gameRunning = true; if (tape.id === 'neon-pong') { for (let r = 0; r < 3; r++) { for (let c = 0; c < 7; c++) { blocks.push({ x: 40 + c * ((w - 80) / 7), y: 42 + r * 26, w: (w - 110) / 7, h: 16, alive: true }); } } entities.push({ x: w / 2, y: h / 2, vx: 210, vy: -220, r: 9 }); } lastTime = performance.now(); timerId = setInterval(() => { if (!state.gameRunning) return; state.timeLeft -= 1; state.phase = Math.min(5, 1 + Math.floor((tape.duration - state.timeLeft) / 6)); el.gamePhaseBadge.textContent = `WAVE ${state.phase}`; el.gameTimerLabel.textContent = `Tempo: ${Math.max(0, state.timeLeft)}s`; if (state.timeLeft <= 0) finishGame(); }, 1000); rafId = requestAnimationFrame(gameLoop); } function finishGame() { stopGameLoop(); SoundFX.gameOver(); el.finalScoreText.textContent = `Pontuação final: ${state.score}`; el.gameOverOverlay.classList.remove('hidden'); } function addScore(delta) { state.score = Math.max(0, state.score + delta); el.gameScoreLabel.textContent = `Pontos: ${state.score}`; if (delta > 0) SoundFX.score(); else SoundFX.hit(); } function spawnBurst(x, y, color) { for (let i = 0; i < 8; i++) { const a = (Math.PI * 2 * i) / 8; particles.push({ x, y, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, life: 0.35, color }); } } function gameLoop(now) { if (!state.gameRunning) return; const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now; const w = el.gameCanvas.width, h = el.gameCanvas.height; const tape = state.activeTape; ctx.fillStyle = '#070a10'; ctx.fillRect(0, 0, w, h); const left = state.keys['ArrowLeft'] || state.keys['a']; const right = state.keys['ArrowRight'] || state.keys['d']; const speed = 340 + state.phase * 25; if (tape.id === 'meteor-dash' || tape.id === 'turbo-catch' || tape.id === 'pulse-maze') { if (left) player.x -= speed * dt; if (right) player.x += speed * dt; if (tape.id === 'pulse-maze') { if (state.keys['ArrowUp'] || state.keys['w']) player.y -= speed * 0.8 * dt; if (state.keys['ArrowDown'] || state.keys['s']) player.y += speed * 0.8 * dt; player.y = Math.max(30, Math.min(h - 30, player.y)); } player.x = Math.max(24, Math.min(w - 24, player.x)); if (tape.id === 'meteor-dash' && state.keys['Shift'] && player.dash <= 0) player.dash = 0.28; if (player.dash > 0) { player.dash -= dt; player.x += (right ? 1 : -1) * 620 * dt; } spawnAcc += dt; if (spawnAcc > Math.max(0.24, 0.56 - state.phase * 0.05)) { spawnAcc = 0; const bad = tape.id !== 'turbo-catch' && Math.random() < 0.36; entities.push({ x: 24 + Math.random() * (w - 48), y: -16, vy: 180 + state.phase * 35, bad }); } for (let i = entities.length - 1; i >= 0; i--) { const e = entities[i]; e.y += e.vy * dt; ctx.fillStyle = e.bad ? '#f43f5e' : tape.color; ctx.beginPath(); ctx.arc(e.x, e.y, 13, 0, Math.PI * 2); ctx.fill(); if (Math.hypot(e.x - player.x, e.y - player.y) < 28) { if (e.bad && player.dash <= 0) { addScore(-3); spawnBurst(e.x, e.y, '#f43f5e'); } else { addScore(e.bad ? 4 : 2); spawnBurst(e.x, e.y, tape.color); } entities.splice(i, 1); continue; } if (e.y > h + 24) entities.splice(i, 1); } ctx.fillStyle = player.dash > 0 ? '#fde047' : '#f8fafc'; ctx.fillRect(player.x - 22, player.y - 12, 44, 24); } else if (tape.id === 'neon-pong') { if (left) player.x -= 430 * dt; if (right) player.x += 430 * dt; player.x = Math.max(55, Math.min(w - 55, player.x)); const ball = entities[0]; ball.x += ball.vx * dt; ball.y += ball.vy * dt; if (ball.x < ball.r || ball.x > w - ball.r) ball.vx *= -1; if (ball.y < ball.r) ball.vy *= -1; if (ball.y > h + 20) { addScore(-2); ball.x = w / 2; ball.y = h / 2; ball.vy = -240; } if (ball.y + ball.r >= h - 38 && Math.abs(ball.x - player.x) < 58) ball.vy = -Math.abs(ball.vy); blocks.forEach(b => { if (!b.alive) return; if (ball.x > b.x && ball.x < b.x + b.w && ball.y - ball.r < b.y + b.h && ball.y + ball.r > b.y) { b.alive = false; ball.vy *= -1; addScore(3); spawnBurst(ball.x, ball.y, tape.color); } ctx.fillStyle = b.alive ? tape.color : 'rgba(255,255,255,0.06)'; ctx.fillRect(b.x, b.y, b.w, b.h); }); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#38bdf8'; ctx.fillRect(player.x - 54, h - 38, 108, 14); } else if (tape.id === 'target-blitz') { spawnAcc += dt; if (spawnAcc > 0.65 && entities.length < 6) { spawnAcc = 0; entities.push({ x: 50 + Math.random() * (w - 100), y: 50 + Math.random() * (h - 100), r: 22, bad: Math.random() < 0.25, life: 2.2 }); } for (let i = entities.length - 1; i >= 0; i--) { const e = entities[i]; e.life -= dt; ctx.fillStyle = e.bad ? '#f43f5e' : '#fbbf24'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill(); if (e.life <= 0) entities.splice(i, 1); } } else if (tape.id === 'pixel-hop') { if (left) player.x -= 320 * dt; if (right) player.x += 320 * dt; player.x = Math.max(20, Math.min(w - 20, player.x)); if (state.keys[' '] && player.jumps < 2) { player.vy = -440; player.jumps++; state.keys[' '] = false; } player.vy += 980 * dt; player.y += player.vy * dt; if (player.y > h - 36) { player.y = h - 36; player.vy = 0; player.jumps = 0; } spawnAcc += dt; if (spawnAcc > 0.7) { spawnAcc = 0; entities.push({ x: 40 + Math.random() * (w - 80), y: -12, vy: 180 }); } for (let i = entities.length - 1; i >= 0; i--) { const e = entities[i]; e.y += e.vy * dt; ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(e.x, e.y, 11, 0, Math.PI * 2); ctx.fill(); if (Math.hypot(e.x - player.x, e.y - player.y) < 26) { addScore(2); entities.splice(i, 1); continue; } if (e.y > h + 20) entities.splice(i, 1); } ctx.fillStyle = '#a78bfa'; ctx.fillRect(player.x - 16, player.y - 16, 32, 32); } else if (tape.id === 'laser-rhythm') { const laneW = w / 3; spawnAcc += dt; if (spawnAcc > 0.46) { spawnAcc = 0; tracks[Math.floor(Math.random() * 3)].push({ y: -16, vy: 260 + state.phase * 30 }); } for (let c = 0; c < 3; c++) { ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.strokeRect(c * laneW, 0, laneW, h); ctx.strokeStyle = tape.color; ctx.strokeRect(c * laneW + 8, h - 76, laneW - 16, 30); const hitKey = state.keys[String(c + 1)]; for (let i = tracks[c].length - 1; i >= 0; i--) { const note = tracks[c][i]; note.y += note.vy * dt; ctx.fillStyle = '#22d3ee'; ctx.fillRect(c * laneW + 18, note.y - 10, laneW - 36, 20); if (hitKey && Math.abs(note.y - (h - 60)) < 34) { addScore(3); tracks[c].splice(i, 1); continue; } if (note.y > h + 20) { addScore(-1); tracks[c].splice(i, 1); } } state.keys[String(c + 1)] = false; } } else { const laneW = w / 3; if (left && !player._lat) { player.lane = Math.max(0, player.lane - 1); player._lat = true; } if (right && !player._lat) { player.lane = Math.min(2, player.lane + 1); player._lat = true; } if (!left && !right) player._lat = false; const nitro = state.keys[' '] ? 1.55 : 1; spawnAcc += dt * nitro; if (spawnAcc > 0.45) { spawnAcc = 0; entities.push({ lane: Math.floor(Math.random() * 3), y: -24, vy: 260 * nitro }); } for (let c = 0; c < 3; c++) { ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.strokeRect(c * laneW, 0, laneW, h); } for (let i = entities.length - 1; i >= 0; i--) { const e = entities[i]; e.y += e.vy * dt; ctx.fillStyle = '#fb7185'; ctx.fillRect(e.lane * laneW + laneW * 0.25, e.y, laneW * 0.5, 28); if (e.lane === player.lane && Math.abs(e.y - (h - 68)) < 30) { addScore(-3); entities.splice(i, 1); continue; } if (e.y > h + 30) { addScore(1); entities.splice(i, 1); } } ctx.fillStyle = '#34d399'; ctx.fillRect(player.lane * laneW + laneW * 0.25, h - 76, laneW * 0.5, 36); } for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, 5, 5); if (p.life <= 0) particles.splice(i, 1); } rafId = requestAnimationFrame(gameLoop); } el.btnPlayMain.addEventListener('click', () => { SoundFX.click(); renderCassettes(); showScreen('selection'); }); el.btnBackToMenu.addEventListener('click', () => { SoundFX.click(); showScreen('selection'); }); el.btnFsExit.addEventListener('click', () => { SoundFX.click(); showScreen('selection'); }); el.btnSoundToggle.addEventListener('click', () => { state.soundOn = SoundFX.toggle(); el.btnSoundToggle.textContent = state.soundOn ? '🔊 Som: ON' : '🔇 Som: OFF'; }); el.btnConfirmNo.addEventListener('click', () => { SoundFX.click(); el.confirmModal.classList.add('hidden'); }); el.btnConfirmYes.addEventListener('click', () => { el.confirmModal.classList.add('hidden'); const tape = TAPES.find(t => t.id === state.pendingTapeId); if (tape) launchTapeWithCutscene(tape); }); el.btnReplayGame.addEventListener('click', () => state.activeTape && launchTapeWithCutscene(state.activeTape)); el.btnChooseAnotherTape.addEventListener('click', () => showScreen('selection')); el.gameCanvas.addEventListener('pointerdown', (e) => { if (!state.gameRunning || !state.activeTape) return; const r = el.gameCanvas.getBoundingClientRect(); const x = ((e.clientX - r.left) / r.width) * el.gameCanvas.width; const y = ((e.clientY - r.top) / r.height) * el.gameCanvas.height; if (state.activeTape.id === 'target-blitz') { for (let i = entities.length - 1; i >= 0; i--) { const t = entities[i]; if (Math.hypot(x - t.x, y - t.y) <= t.r + 12) { addScore(t.bad ? -4 : 3); spawnBurst(t.x, t.y, t.bad ? '#f43f5e' : '#fbbf24'); entities.splice(i, 1); break; } } } else if (state.activeTape.id === 'laser-rhythm') { const lane = Math.min(2, Math.max(0, Math.floor((x / el.gameCanvas.width) * 3))); state.keys[String(lane + 1)] = true; } else { player.x = x; } }); el.gameCanvas.addEventListener('pointermove', (e) => { if (!state.gameRunning || !state.activeTape) return; if (state.activeTape.id === 'neon-pong' || state.activeTape.id === 'turbo-catch') { const r = el.gameCanvas.getBoundingClientRect(); player.x = ((e.clientX - r.left) / r.width) * el.gameCanvas.width; } }); window.addEventListener('keydown', (e) => { state.keys[e.key] = true; state.keys[e.key.toLowerCase()] = true; }); window.addEventListener('keyup', (e) => { state.keys[e.key] = false; state.keys[e.key.toLowerCase()] = false; }); window.addEventListener('resize', resizeCanvas); showToast('Beta v0.0.2 carregada — clique em JOGAR!');
+
+    // ==================== ESTADO E DOM ====================
+    const state = {
+      screen: 'title',
+      selectedTapeId: null,
+      pendingTapeId: null,
+      activeTape: null,
+      score: 0,
+      timeLeft: 0,
+      gameRunning: false,
+      keys: {},
+      soundOn: true,
+      phase: 1
+    };
+
+    const el = {
+      titleScreen: document.getElementById('titleScreen'),
+      selectionScreen: document.getElementById('selectionScreen'),
+      gameplayScreen: document.getElementById('gameplayScreen'),
+      btnPlayMain: document.getElementById('btnPlayMain'),
+      btnBackToMenu: document.getElementById('btnBackToMenu'),
+      btnFsExit: document.getElementById('btnFsExit'),
+      btnSoundToggle: document.getElementById('btnSoundToggle'),
+      tvStatusText: document.getElementById('tvStatusText'),
+      tvLed: document.getElementById('tvLed'),
+      tapeActionBar: document.getElementById('tapeActionBar'),
+      cassettesRow: document.getElementById('cassettesRow'),
+      confirmModal: document.getElementById('confirmModal'),
+      modalTapePreview: document.getElementById('modalTapePreview'),
+      confirmDescription: document.getElementById('confirmDescription'),
+      btnConfirmYes: document.getElementById('btnConfirmYes'),
+      btnConfirmNo: document.getElementById('btnConfirmNo'),
+      activeGameTitle: document.getElementById('activeGameTitle'),
+      gameBadgeColor: document.getElementById('gameBadgeColor'),
+      gamePhaseBadge: document.getElementById('gamePhaseBadge'),
+      gameScoreLabel: document.getElementById('gameScoreLabel'),
+      gameTimerLabel: document.getElementById('gameTimerLabel'),
+      gameCanvas: document.getElementById('gameCanvas'),
+      cutsceneOverlay: document.getElementById('cutsceneOverlay'),
+      cutsceneCard: document.getElementById('cutsceneCard'),
+      cutsceneTapeSlot: document.getElementById('cutsceneTapeSlot'),
+      cutsceneLine: document.getElementById('cutsceneLine'),
+      cutsceneTip: document.getElementById('cutsceneTip'),
+      gameOverOverlay: document.getElementById('gameOverOverlay'),
+      finalScoreText: document.getElementById('finalScoreText'),
+      btnReplayGame: document.getElementById('btnReplayGame'),
+      btnChooseAnotherTape: document.getElementById('btnChooseAnotherTape'),
+      mobileControls: document.getElementById('mobileControls'),
+      toastBox: document.getElementById('toastBox')
+    };
+
+    const ctx = el.gameCanvas.getContext(    const ctx = el.gameCanvas.getContext('2d');
+    let rafId = null, timerId = null, cutsceneTimer = null, lastTime = 0, spawnAcc = 0;
+    let player = { x: 320, y: 340, vx: 0, vy: 0, lane: 1, dash: 0, jumps: 0, _lat: false };
+    let entities = [], particles = [], blocks = [], tracks = [[], [], []];
+
+    function showToast(msg) {
+      el.toastBox.textContent = msg;
+      el.toastBox.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.toastBox.classList.add('hidden'), 2200);
+    }
+
+    function renderCassetteHTML(tape, compact = false) {
+      return `
+        <div class="w-full ${compact ? 'max-w-[260px]' : ''} rounded-2xl p-2.5 border-2 border-white/15 shadow-lg" style="background:${tape.shellBg}">
+          <div class="rounded-xl p-2.5" style="background:${tape.labelBg}; color:#0f172a">
+            <div class="flex items-center justify-between text-[10px] font-black mb-1.5">
+              <span>FITA ${tape.number}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-900 text-white">VHS</span>
+            </div>
+            <div class="flex items-center justify-around py-1.5 rounded bg-slate-900/10 mb-2">
+              <span class="w-4 h-4 rounded-full border-2 border-slate-800 bg-white reel-spin"></span>
+              <span class="h-2 flex-1 mx-2 rounded" style="background:${tape.color}"></span>
+              <span class="w-4 h-4 rounded-full border-2 border-slate-800 bg-white reel-spin"></span>
+            </div>
+            <div class="text-xs font-extrabold truncate">${tape.name}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function resizeCanvas() {
+      const rect = el.gameCanvas.parentElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        el.gameCanvas.width = Math.max(480, Math.floor(rect.width));
+        el.gameCanvas.height = Math.max(300, Math.floor(rect.height));
+      }
+    }
+
+    function setFullscreenGameplay(active) {
+      document.body.classList.toggle('gameplay-fullscreen', active);
+      requestAnimationFrame(resizeCanvas);
+    }
+
+    function showScreen(name) {
+      state.screen = name;
+      el.titleScreen.classList.toggle('hidden', name !== 'title');
+      el.selectionScreen.classList.toggle('hidden', name !== 'selection');
+      el.selectionScreen.classList.toggle('flex', name === 'selection');
+      el.gameplayScreen.classList.toggle('hidden', name !== 'game');
+      el.gameplayScreen.classList.toggle('flex', name === 'game');
+      el.btnBackToMenu.classList.toggle('hidden', name === 'title');
+      if (name !== 'game') {
+        stopGameLoop();
+        setFullscreenGameplay(false);
+      }
+    }
+
+    function renderCassettes() {
+      el.cassettesRow.innerHTML = TAPES.map(tape => {
+        const raised = state.selectedTapeId === tape.id ? 'raised' : '';
+        return `<div data-tape-id="${tape.id}" class="cassette-card ${raised}">${renderCassetteHTML(tape)}</div>`;
+      }).join('');
+
+      el.cassettesRow.querySelectorAll('[data-tape-id]').forEach(card => {
+        card.addEventListener('click', () => {
+          const tape = TAPES.find(t => t.id === card.dataset.tapeId);
+          if (!tape) return;
+          state.selectedTapeId = tape.id;
+          SoundFX.lift();
+          el.tvStatusText.textContent = `FITA ${tape.number}: ${tape.name.toUpperCase()}`;
+          el.tvLed.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]';
+          renderCassettes();
+          el.tapeActionBar.innerHTML = `
+            <button id="btnChooseTape" type="button" class="retro-btn px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm">
+              Escolher ${tape.name}
+            </button>
+          `;
+          document.getElementById('btnChooseTape').addEventListener('click', () => {
+            SoundFX.click();
+            state.pendingTapeId = tape.id;
+            el.modalTapePreview.innerHTML = renderCassetteHTML(tape, true);
+            el.confirmDescription.textContent = `${tape.subtitle} • Duração: ${tape.duration}s`;
+            el.confirmModal.classList.remove('hidden');
+          });
+        });
+      });
+    }
+
+    function stopGameLoop() {
+      state.gameRunning = false;
+      cancelAnimationFrame(rafId);
+      clearInterval(timerId);
+      clearTimeout(cutsceneTimer);
+    }
+
+    function buildControls(tape) {
+      el.mobileControls.innerHTML = `<span class="w-full text-center text-xs text-slate-400">${tape.controlsHint}</span>`;
+      const addBtn = (label, key, cls = 'bg-slate-800 border-slate-600 text-white') => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.className = `retro-btn px-4 py-3 rounded-xl border text-xs font-extrabold ${cls}`;
+        b.addEventListener('pointerdown', () => { state.keys[key] = true; });
+        b.addEventListener('pointerup', () => { state.keys[key] = false; });
+        b.addEventListener('pointerleave', () => { state.keys[key] = false; });
+        el.mobileControls.appendChild(b);
+      };
+      if (tape.id === 'laser-rhythm') {
+        addBtn('TRILHA 1', '1', 'bg-cyan-900 border-cyan-400 text-cyan-100');
+        addBtn('TRILHA 2', '2', 'bg-cyan-900 border-cyan-400 text-cyan-100');
+        addBtn('TRILHA 3', '3', 'bg-cyan-900 border-cyan-400 text-cyan-100');
+      } else if (tape.id === 'pixel-hop') {
+        addBtn('◀ ESQ', 'ArrowLeft');
+        addBtn('DIR ▶', 'ArrowRight');
+        addBtn('▲ PULAR', ' ', 'bg-violet-600 border-violet-300 text-white');
+      } else {
+        addBtn('◀ ESQ', 'ArrowLeft');
+        addBtn('DIR ▶', 'ArrowRight');
+        if (tape.id === 'meteor-dash') addBtn('⚡ DASH', 'Shift', 'bg-sky-600 border-sky-300 text-white');
+        if (tape.id === 'turbo-drift') addBtn('🔥 NITRO', ' ', 'bg-rose-600 border-rose-300 text-white');
+      }
+    }
+
+    function launchTapeWithCutscene(tape) {
+      stopGameLoop();
+      state.activeTape = tape;
+      state.score = 0;
+      state.phase = 1;
+      state.timeLeft = tape.duration;
+      state.gameRunning = false;
+      state.keys = {};
+      entities = []; particles = []; blocks = []; tracks = [[], [], []];
+
+      el.activeGameTitle.textContent = tape.name.toUpperCase();
+      el.gameBadgeColor.style.background = tape.color;
+      el.gamePhaseBadge.textContent = 'WAVE 1';
+      el.gameScoreLabel.textContent = 'Pontos: 0';
+      el.gameTimerLabel.textContent = `Tempo: ${state.timeLeft}s`;
+      el.gameOverOverlay.classList.add('hidden');
+      buildControls(tape);
+
+      showScreen('game');
+      setFullscreenGameplay(true);
+
+      el.cutsceneTapeSlot.innerHTML = renderCassetteHTML(tape, true);
+      el.cutsceneLine.textContent = `CARREGANDO ${tape.name.toUpperCase()}...`;
+      el.cutsceneTip.textContent = tape.controlsHint;
+      el.cutsceneCard.classList.remove('vhs-cutscene-anim');
+      void el.cutsceneCard.offsetWidth;
+      el.cutsceneCard.classList.add('vhs-cutscene-anim');
+      el.cutsceneOverlay.classList.remove('hidden');
+
+      SoundFX.confirm();
+      cutsceneTimer = setTimeout(() => {
+        el.cutsceneOverlay.classList.add('hidden');
+        beginGameplay(tape);
+      }, 1650);
+    }
+
+    function beginGameplay(tape) {
+      resizeCanvas();
+      const w = el.gameCanvas.width, h = el.gameCanvas.height;
+      player = { x: w / 2, y: h - 56, vx: 0, vy: 0, lane: 1, dash: 0, jumps: 0, _lat: false };
+      spawnAcc = 0;
+      state.gameRunning = true;
+
+      if (tape.id === 'neon-pong') {
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 7; c++) {
+            blocks.push({ x: 40 + c * ((w - 80) / 7), y: 42 + r * 26, w: (w - 110) / 7, h: 16, alive: true });
+          }
+        }
+        entities.push({ x: w / 2, y: h / 2, vx: 210, vy: -220, r: 9 });
+      }
+
+      lastTime = performance.now();
+      timerId = setInterval(() => {
+        if (!state.gameRunning) return;
+        state.timeLeft -= 1;
+        state.phase = Math.min(5, 1 + Math.floor((tape.duration - state.timeLeft) / 6));
+        el.gamePhaseBadge.textContent = `WAVE ${state.phase}`;
+        el.gameTimerLabel.textContent = `Tempo: ${Math.max(0, state.timeLeft)}s`;
+        if (state.timeLeft <= 0) finishGame();
+      }, 1000);
+      rafId = requestAnimationFrame(gameLoop);
+    }
+
+    function finishGame() {
+      stopGameLoop();
+      SoundFX.gameOver();
+      el.finalScoreText.textContent = `Pontuação final: ${state.score}`;
+      el.gameOverOverlay.classList.remove('hidden');
+    }
+
+    function addScore(delta) {
+      state.score = Math.max(0, state.score + delta);
+      el.gameScoreLabel.textContent = `Pontos: ${state.score}`;
+      if (delta > 0) SoundFX.score(); else SoundFX.hit();
+    }
+
+    function spawnBurst(x, y, color) {
+      for (let i = 0; i < 12; i++) {
+        const a = (Math.PI * 2 * i) / 12 + Math.random() * 0.25;
+        const spd = 80 + Math.random() * 140;
+        particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.42, maxLife: 0.42, color });
+      }
+    }
+
+    function drawRetroBackdrop(w, h, now, accent) {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#050812');
+      grad.addColorStop(0.65, '#0b1224');
+      grad.addColorStop(1, '#120b24');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 28; i++) {
+        const sx = ((i * 197 + 53) % 1000) / 1000 * w;
+        const sy = ((i * 313 + (now * 0.04 * (1 + (i % 3)))) % h);
+        const alpha = 0.25 + 0.55 * Math.abs(Math.sin(now * 0.003 + i));
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+        ctx.fillRect(sx, sy, (i % 3 === 0) ? 3 : 2, (i % 3 === 0) ? 3 : 2);
+      }
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.lineWidth = 1;
+      const offset = (now * 0.06) % 40;
+      for (let y = offset; y < h; y += 40) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+      ctx.strokeStyle = accent + '22';
+      for (let x = 0; x < w; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawShip(x, y, dashing, now) {
+      ctx.save();
+      ctx.translate(x, y);
+      if (dashing) { ctx.shadowColor = '#fde047'; ctx.shadowBlur = 18; }
+      const flameH = 10 + Math.sin(now * 0.04) * 5 + (dashing ? 12 : 0);
+      ctx.fillStyle = dashing ? '#fef08a' : '#fb923c';
+      ctx.beginPath(); ctx.moveTo(-8, 12); ctx.lineTo(0, 12 + flameH); ctx.lineTo(8, 12); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = dashing ? '#fef08a' : '#f8fafc';
+      ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(20, 12); ctx.lineTo(0, 6); ctx.lineTo(-20, 12); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#0ea5e9';
+      ctx.beginPath(); ctx.ellipse(0, -1, 5, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawAsteroid(x, y, r, rot) {
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(rot);
+      ctx.fillStyle = '#7f1d1d'; ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8;
+        const rad = r * (i % 2 === 0 ? 1 : 0.72);
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath(); ctx.arc(-r * 0.25, -r * 0.15, r * 0.22, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawGem(x, y, color, now) {
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(Math.sin(now * 0.006 + x) * 0.25);
+      ctx.shadowColor = color; ctx.shadowBlur = 10; ctx.fillStyle = color;
+      ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(12, 0); ctx.lineTo(0, 14); ctx.lineTo(-12, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(5, 0); ctx.lineTo(0, 2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawTarget(t) {
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      const base = t.bad ? '#f43f5e' : '#fbbf24';
+      ctx.shadowColor = base; ctx.shadowBlur = 12; ctx.fillStyle = base;
+      ctx.beginPath(); ctx.arc(0, 0, t.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.arc(0, 0, t.r * 0.62, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = t.bad ? '#fda4af' : '#fef08a';
+      ctx.beginPath(); ctx.arc(0, 0, t.r * 0.28, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-t.r - 6, 0); ctx.lineTo(-t.r + 4, 0); ctx.moveTo(t.r - 4, 0); ctx.lineTo(t.r + 6, 0);
+      ctx.moveTo(0, -t.r - 6); ctx.lineTo(0, -t.r + 4); ctx.moveTo(0, t.r - 4); ctx.lineTo(0, t.r + 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawHopper(x, y, vy) {
+      ctx.save();
+      ctx.translate(x, y);
+      const stretch = Math.min(1.22, Math.max(0.84, 1 - vy * 0.00035));
+      ctx.scale(2 - stretch, stretch);
+      ctx.shadowColor = '#a78bfa'; ctx.shadowBlur = 12; ctx.fillStyle = '#8b5cf6';
+      ctx.beginPath(); ctx.roundRect(-16, -16, 32, 32, 9); ctx.fill();
+      ctx.fillStyle = '#fde047'; ctx.fillRect(-16, -4, 32, 6);
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(-8, -11, 5, 5); ctx.fillRect(3, -11, 5, 5);
+      ctx.restore();
+    }
+
+    function drawRaceCar(x, y, wCar, hCar, color, isEnemy) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.shadowColor = color; ctx.shadowBlur = 10;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-wCar / 2 - 4, -hCar / 2 + 4, 6, 12); ctx.fillRect(wCar / 2 - 2, -hCar / 2 + 4, 6, 12);
+      ctx.fillRect(-wCar / 2 - 4, hCar / 2 - 16, 6, 12); ctx.fillRect(wCar / 2 - 2, hCar / 2 - 16, 6, 12);
+      ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(-wCar / 2, -hCar / 2, wCar, hCar, 7); ctx.fill();
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(-wCar * 0.34, isEnemy ? hCar * 0.08 : -hCar * 0.28, wCar * 0.68, hCar * 0.24);
+      ctx.fillStyle = isEnemy ? '#fecdd3' : '#fef9c3';
+      const fy = isEnemy ? hCar / 2 - 5 : -hCar / 2 + 2;
+      ctx.fillRect(-wCar * 0.35, fy, 7, 4); ctx.fillRect(wCar * 0.35 - 7, fy, 7, 4);
+      ctx.restore();
+    }
+
+    function gameLoop(now) {
+      if (!state.gameRunning) return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const w = el.gameCanvas.width, h = el.gameCanvas.height;
+      const tape = state.activeTape;
+
+      drawRetroBackdrop(w, h, now, tape.color);
+
+      const left = state.keys['ArrowLeft'] || state.keys['a'];
+      const right = state.keys['ArrowRight'] || state.keys['d'];
+      const speed = 340 + state.phase * 25;
+
+      if (tape.id === 'meteor-dash' || tape.id === 'turbo-catch' || tape.id === 'pulse-maze') {
+        if (left) player.x -= speed * dt;
+        if (right) player.x += speed * dt;
+        if (tape.id === 'pulse-maze') {
+          if (state.keys['ArrowUp'] || state.keys['w']) player.y -= speed * 0.8 * dt;
+          if (state.keys['ArrowDown'] || state.keys['s']) player.y += speed * 0.8 * dt;
+          player.y = Math.max(30, Math.min(h - 30, player.y));
+        }
+        player.x = Math.max(24, Math.min(w - 24, player.x));
+        if (tape.id === 'meteor-dash' && state.keys['Shift'] && player.dash <= 0) player.dash = 0.28;
+        if (player.dash > 0) {
+          player.dash -= dt;
+          const dir = right ? 1 : left ? -1 : 0;
+          player.x = Math.max(24, Math.min(w - 24, player.x + dir * 620 * dt));
+        }
+
+        spawnAcc += dt;
+        if (spawnAcc > Math.max(0.24, 0.56 - state.phase * 0.05)) {
+          spawnAcc = 0;
+          const bad = tape.id !== 'turbo-catch' && Math.random() < 0.36;
+          entities.push({ x: 24 + Math.random() * (w - 48), y: -16, vy: 180 + state.phase * 35, bad, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 4 });
+        }
+
+        for (let i = entities.length - 1; i >= 0; i--) {
+          const e = entities[i]; e.y += e.vy * dt; e.rot += (e.vr || 2) * dt;
+          if (e.bad) drawAsteroid(e.x, e.y, 15, e.rot);
+          else drawGem(e.x, e.y, tape.color, now);
+          if (Math.hypot(e.x - player.x, e.y - player.y) < 28) {
+            if (e.bad && player.dash <= 0) { addScore(-3); spawnBurst(e.x, e.y, '#f43f5e'); }
+            else { addScore(e.bad ? 4 : 2); spawnBurst(e.x, e.y, tape.color); }
+            entities.splice(i, 1); continue;
+          }
+          if (e.y > h + 24) entities.splice(i, 1);
+        }
+        drawShip(player.x, player.y, player.dash > 0, now);
+      } else if (tape.id === 'neon-pong') {
+        if (left) player.x -= 430 * dt;
+        if (right) player.x += 430 * dt;
+        player.x = Math.max(55, Math.min(w - 55, player.x));
+        const ball = entities[0];
+        ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+        if (ball.x < ball.r || ball.x > w - ball.r) ball.vx *= -1;
+        if (ball.y < ball.r) ball.vy *= -1;
+        if (ball.y > h + 20) { addScore(-2); ball.x = w / 2; ball.y = h / 2; ball.vy = -240; }
+        if (ball.y + ball.r >= h - 38 && Math.abs(ball.x - player.x) < 58) ball.vy = -Math.abs(ball.vy);
+        blocks.forEach((b, idx) => {
+          if (!b.alive) return;
+          if (ball.x > b.x && ball.x < b.x + b.w && ball.y - ball.r < b.y + b.h && ball.y + ball.r > b.y) {
+            b.alive = false; ball.vy *= -1; addScore(3); spawnBurst(ball.x, ball.y, tape.color);
+          }
+          const hue = ['#f472b6', '#c084fc', '#38bdf8'][idx % 3];
+          ctx.fillStyle = b.alive ? hue : 'rgba(255,255,255,0.05)';
+          ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 5); ctx.fill();
+        });
+        ctx.save(); ctx.shadowColor = '#fff'; ctx.shadowBlur = 14; ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        ctx.save(); ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 14; ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.roundRect(player.x - 54, h - 38, 108, 14, 7); ctx.fill(); ctx.restore();
+      } else if (tape.id === 'target-blitz') {
+        spawnAcc += dt;
+        if (spawnAcc > 0.65 && entities.length < 6) {
+          spawnAcc = 0;
+          entities.push({ x: 50 + Math.random() * (w - 100), y: 50 + Math.random() * (h - 100), r: 22, bad: Math.random() < 0.25, life: 2.2 });
+        }
+        for (let i = entities.length - 1; i >= 0; i--) {
+          const e = entities[i]; e.life -= dt;
+          drawTarget(e);
+          if (e.life <= 0) entities.splice(i, 1);
+        }
+      } else if (tape.id === 'pixel-hop') {
+        if (left) player.x -= 320 * dt;
+        if (right) player.x += 320 * dt;
+        player.x = Math.max(20, Math.min(w - 20, player.x));
+        if (state.keys[' '] && player.jumps < 2) { player.vy = -440; player.jumps++; state.keys[' '] = false; }
+        player.vy += 980 * dt; player.y += player.vy * dt;
+        if (player.y > h - 36) { player.y = h - 36; player.vy = 0; player.jumps = 0; }
+        ctx.fillStyle = '#312e81'; ctx.fillRect(0, h - 20, w, 20);
+        ctx.fillStyle = '#a78bfa'; ctx.fillRect(0, h - 20, w, 3);
+        spawnAcc += dt;
+        if (spawnAcc > 0.7) { spawnAcc = 0; entities.push({ x: 40 + Math.random() * (w - 80), y: -12, vy: 180 }); }
+        for (let i = entities.length - 1; i >= 0; i--) {
+          const e = entities[i]; e.y += e.vy * dt;
+          drawGem(e.x, e.y, '#fde047', now);
+          if (Math.hypot(e.x - player.x, e.y - player.y) < 26) { addScore(2); entities.splice(i, 1); continue; }
+          if (e.y > h + 20) entities.splice(i, 1);
+        }
+        drawHopper(player.x, player.y, player.vy);
+      } else if (tape.id === 'laser-rhythm') {
+        const laneW = w / 3;
+        spawnAcc += dt;
+        if (spawnAcc > 0.46) { spawnAcc = 0; tracks[Math.floor(Math.random() * 3)].push({ y: -16, vy: 260 + state.phase * 30 }); }
